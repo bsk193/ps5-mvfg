@@ -34,7 +34,7 @@
 #define MD_TILE_TEXELS 16384u
 #define MD_BUF_TPR 30u /* tiles in a display-buffer row (3840 / 128) */
 #ifndef MD_VERSION
-#define MD_VERSION "V0.9.2 ALPHA 2"
+#define MD_VERSION "V0.9.2 ALPHA 3"
 #endif
 #ifndef G6_FSR3
 #define G6_FSR3 1 /* PC menu_preview.cpp builds without g6_build_config.h */
@@ -72,6 +72,7 @@ enum
     IT_UPSCALER, /* upscaling: the upscaler the game uses (MD_UPS_*) */
     IT_ANTILAG,  /* tuning: Anti-Lag 2-style pre-input pacer (/data/ps5-fg/switches/antilag) */
     IT_TAAMODE,  /* game patches: PS5 Pro, PSSR at 35 % or the game's TAA (/data/ps5-fg/switches/patch-ps5-preset-taa, next launch) */
+    IT_ULKEEP,   /* upscaling: the Upscaling picks kept across launches (/data/ps5-fg/switches/upscale-keep, upscale_live.inc) */
     IT_COUNT
 };
 /* the rows' values (a row's last name, past the ones a press steps through, is shown only: switches set by hand that
@@ -145,7 +146,7 @@ enum
 #define MD_UPS_PICK 2
 static const char *const MD_UPS_NAMES[UPS_COUNT] = {"OFF", "GAME TAA", "PSSR"};
 static const char *const MD_UPS_HELP[UPS_COUNT] = {
-    "The game’s upscaler as shipped, nothing changed in it.\nEvery launch starts here (native 1440p).",
+    "The game’s upscaler as shipped, nothing changed in it.\nEach launch starts here unless Keep after restart is ON.",
     "The game’s own TAA upscales from the render resolution\nbelow, until the game closes. OFF: native at once.",
     "PSSR, kept on this PS5 Pro (/data/ps5-fg/switches/keep-pssr).\nShown only: it cannot be changed here."};
 /* a Pro's Upscaler row (IT_TAAMODE shown as "Upscaler"): PSSR 35% or GAME TAA, changed at the next launch */
@@ -216,6 +217,8 @@ static const md_item MD_IT[IT_COUNT] = {
      "Paces controller input just before GPU/frame deadlines\n(-11 to -20 ms latency, no FPS drop). Applies at once."},
     {"✦", "Upscaler", 2, {"PSSR 35%", "GAME TAA"}, /* a Pro's Upscaler row (md_build_pages) */
      "PSSR 35%: sharpest; small dots can flicker on foliage\nagainst bright sky. GAME TAA: none, softer. Next launch."},
+    {"↻", "Keep after restart", 2, {"OFF", "ON"},
+     "ON: these picks come back each launch (one short hitch\nonce loaded). Hazy distance after a change? Restart."},
 };
 /* the Render resolution row's values, the highest first: the row starts at the one the game launched with */
 static const char *const MD_RENDER_VALS[3] = {"1440P", "1080P", "720P"};
@@ -379,11 +382,12 @@ static void md_build_pages(const md_state &s)
     /* the Upscaling page: one Upscaler row. A Pro running PSSR 35% or the TAA mode: PSSR 35% / GAME TAA, next launch
      * (IT_TAAMODE); otherwise the main's OFF / GAME TAA, live. Every row is shown; one that cannot change now is
      * greyed with the reason (md_page_set) */
-    int up[4], m = 0;
+    int up[5], m = 0;
     up[m++] = s.pro && (s.pro_taa || s.v[IT_UPSCALER] == UPS_PSSR) ? IT_TAAMODE : IT_UPSCALER;
     up[m++] = IT_OUTPUT;
     if (s.render_top >= 0)
         up[m++] = IT_RENDER;
+    up[m++] = IT_ULKEEP;
     md_page_set(4, up, m, s);
 }
 /* the row an item is on (-1: not on that page now) */
@@ -860,6 +864,8 @@ static void md_render(uint16_t *cv, const md_view &v)
 #define MS_TY0 0u
 #define MS_TW (MS_W / 128u)
 #define MS_TH (MS_H / 128u)
+#define MS_BTX0 (MD_BUF_TPR - MS_TW) /* the status banner's first tile: the top-right corner (owner, 2026-12-04: where
+                                       * the console's own notifications show) */
 struct md_stats_view
 {
     int real_fps, total_fps; /* < 0: measuring */
@@ -872,6 +878,7 @@ struct md_stats_view
      * letters) - "FRAME GEN STARTING", "APPLYING RESOLUTION"... nullptr: none. rows: the readings are drawn too. */
     const char *note1 = nullptr, *note2 = nullptr;
     bool rows = true;
+    bool right = false; /* the banner's lines against the picture's right edge (the banner alone, top right) */
 };
 /* white, amber when warm, red when hot */
 static md_rgb md_level_col(int v, int warn, int hot)
@@ -901,13 +908,15 @@ static void md_render_stats(uint16_t *cv, const md_stats_view &v)
     const float x0 = 24.f, gap = 9.f, line = 34.f; /* a small margin from the screen's corner */
     char s[32];
     float y = 18.f;
+    /* a banner line's pen: the margin from the left, or as far from the right edge (its shadow inside the picture) */
+    const auto bx = [&](const char *s) { return v.right ? (float)MS_W - x0 - 2.f - md_text_w(MF_STAT, s, 1.f) : x0; };
     if (v.note1 && v.note1[0]) /* the status banner: pink like the menu's title line, its second line in the label grey */
     {
-        md_stext(cv, x0, y, v.note1, md_rgb{255, 120, 230});
+        md_stext(cv, bx(v.note1), y, v.note1, md_rgb{255, 120, 230});
         y += line;
         if (v.note2 && v.note2[0])
         {
-            md_stext(cv, x0, y, v.note2, LABEL);
+            md_stext(cv, bx(v.note2), y, v.note2, LABEL);
             y += line;
         }
         y += 6.f;
