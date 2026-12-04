@@ -201,6 +201,7 @@ static volatile uint32_t g_fg_prof = 0;
 #endif
 static volatile bool g_es_on = true; /* the early snapshot (below); /data/ps5-fg-noearlysnap turns it off */
 static volatile bool g_fg_blend2 = false; /* /data/ps5-fg-blend2: both-visible pixels blended from the two real frames (bit 5) */
+static volatile bool g_fg_no_temporal = false; /* /data/ps5-fg-notemporal: without the temporal check (mvfg.comp r17, bit 15) */
 static volatile bool g_fg_no_uiover = false; /* /data/ps5-fg-nouiover: without the UI-over-the-generated-world rule (mvfg.comp, bit 9) */
 static uint64_t g_fg_size_skips = 0; /* blocks not generated: the game's render size is not this build's */
 /* cost switches (2026-12-02: r18 left 0.1 ms of a 25 ms frame spare where the creator's main left 5.8): each of our
@@ -1425,6 +1426,7 @@ static void mvfg_poll(void)
                      b ? "OFF" : "on", c ? "FLOOR" : "full");
             g_fg_test_nop8 = a, g_fg_test_nofill = b, g_fg_test_lite = c;
             g_fg_no_uiover = sw_on("/data/ps5-fg-nouiover");
+            g_fg_no_temporal = sw_on("/data/ps5-fg-notemporal");
             g_fg_blend2 = sw_on("/data/ps5-fg-blend2");
             const bool es = !sw_on("/data/ps5-fg-noearlysnap");
             if (es != g_es_on)
@@ -1918,7 +1920,8 @@ static bool mvfg_record(VkCommandBuffer cmd, uint64_t seq, uint32_t gens, uint32
     const bool boxes = g_fg_hud_extra && (g_fg_hdr || g_fg_no_uiover);
     pc.hud_mask = (g_fg_hud_mask ? 1u : 0u) | (g_fg_hdr ? 2u : 0u) | (boxes ? 4u : 0u) | (g_fg_hud_always ? 16u : 0u) |
                   (g_fg_test_nofill ? 64u : 0u) | (g_fg_test_lite ? 128u : 0u) | (g_fg_test_novis ? 256u : 0u) |
-                  (g_fg_no_uiover ? 8192u : 0u) /* bit 13 (#164 had 9; #138 uses 9 for its masks) */ | (g_fg_blend2 ? 32u : 0u);
+                  (g_fg_no_uiover ? 8192u : 0u) /* bit 13 (#164 had 9; #138 uses 9 for its masks) */ | (g_fg_blend2 ? 32u : 0u) |
+                  (g_fg_no_temporal ? 32768u : 0u) /* bit 15: no temporal check (r17) */;
     /* did the game run its upscaler (new motion) since the last block? */
     const uint64_t calls = g_mv_calls;
     const uint64_t new_calls = calls - g_fg_calls_seen;

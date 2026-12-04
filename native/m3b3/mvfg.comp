@@ -39,6 +39,8 @@
 #endif
 #ifndef MVFG_R6_EDGE
 #define MVFG_R6_EDGE 1
+/* r17: the temporal check (resolve below; /data/ps5-fg-notemporal, bit 15, leaves it out) */
+#define MVFG_R17_TEMPORAL 1
 #endif
 #ifndef MVFG_HDR_STILL_EDGE
 #define MVFG_HDR_STILL_EDGE 0
@@ -1312,6 +1314,27 @@ void main()
     }
     else if (rejA && rejB)
         hudBoth = true;
+    /* r17 (2026-12-04), the temporal check - after HSgod/ps5-fpsunlocker-gta6 (GPL-3.0): its temporal motion validation
+     * (PR #56, AndrewsK30) and its colour guard (PR #45 / #52, joshdurum), carried over to two real frames. Both
+     * samples visible: they are the same piece of world seen in A and in B, so they look alike. Where they differ
+     * more than this pixel itself changed between A and B (a pixel left where it was would match better), and more
+     * than a tolerance that grows with that change (its floor 25 of 255, 0.75 of the change, plus a little on fast
+     * pans, at most 71), the motion here does not belong to what is here: the nearer real frame, unwarped. The case
+     * it is for: the player's car barely moves on the screen while the road under it moves fast, and a bumper pixel
+     * that took the road's motion drew road on the bumper or bumper on the road. Not near the HUD (its own rules). */
+    bool tReject = false;
+#if MVFG_R17_TEMPORAL
+    if ((pc.hud_mask & 32768u) == 0u && visA && visB && !hudBoth && !rejA && !rejB && !nearhud && length(m) > 2.0)
+    {
+        const vec4 pa = fetch(frameA, p), pb = fetch(frameB, p);
+        const float err = mx3(ad3(cA, cB));   /* the two warped samples */
+        const float still = mx3(ad3(pa, pb)); /* the pixel not moved */
+        const float half_m = 0.5 * length(m); /* HSgod's numbers are for half a frame's motion */
+        const float relax = min(30.0, max(0.0, half_m - 6.0));
+        const float tol = min(71.0, max(25.0, 0.75 * still) + relax);
+        tReject = err > tol && err > still;
+    }
+#endif
     vec4 o = cA * wA + cB * (1.0 - wA);
     if (stage == 256u)
     {
@@ -1321,8 +1344,8 @@ void main()
     /* the HUD: the same at the same place in A and B while the scene moves under it -> keep it in place */
     const vec4 a0 = fetch(frameA, p), b0 = fetch(frameB, p);
     const vec4 nr = pc.t < 0.5 ? a0 : b0; /* the nearer real frame at this pixel (once, not at every use) */
-    if (hudBoth)
-        o = nr; /* both samples were HUD: the world here is unknown, show the nearer real frame */
+    if (hudBoth || tReject)
+        o = nr; /* both samples were HUD (the world here is unknown), or r17: the motion is not this pixel's */
     const vec3 dd = ad3(a0, b0);
     const float du = mx3(dd);
     /* r16 (PR #107 by emoose): a thin object crossing a flat background - a telephone pole against a blue sky - passes
