@@ -83,7 +83,7 @@ static void reset(void) {
         exit(2);
     mk("");
     g_out[0] = 0;
-    g_lay_moved = g_lay_dropped = g_lay_left = 0;
+    g_lay_moved = g_lay_dropped = g_lay_left = g_lay_caps = 0;
     g_lay_note_n = 0;
     g_lay_note[0] = 0;
 }
@@ -118,6 +118,8 @@ int main(void) {
     mk("ps5-framegen-logs");
     put("ps5-framegen-logs/ps5-fg-loader.txt", "loader\n");
     put("ps5-framegen-logs/ps5-worker.txt", "worker\n");
+    put("ps5-framegen-logs/ps5-cap-01-12-gen.raw", "raw\n");
+    put("ps5-framegen-logs/ps5-cap-index.txt", "idx\n");
     mk("ps5-lsfg");
     put("ps5-lsfg/Lossless.dll", "dll\n");
     put("ps5-lsfg/module.img", "img\n");
@@ -138,8 +140,8 @@ int main(void) {
     CHECK(!has("ps5-fg-mvfg") && !has("ps5-fg-patch-noblur") && !has("ps5-fg-uidesc.txt"), "old switches gone");
     CHECK(text_is("ps5-fg/patches/mine.xml", "<x/>\n") && !has("ps5-fg-patches"), "XML patches moved, old folder gone");
     CHECK(text_is("ps5-fg/presets/night.txt", "fsr3\n") && !has("ps5-fg-presets"), "presets moved");
-    CHECK(text_is("ps5-fg/state/armed.pid", "123\n") && text_is("ps5-fg/state/preset-list.txt", "AUTO\n"),
-          "locks and lists in state");
+    CHECK(!has("ps5-fg/state/armed.pid") && !has("ps5-fg-armed.pid") && text_is("ps5-fg/state/preset-list.txt", "AUTO\n"),
+          "a stale lock removed, a list in state");
     CHECK(text_is("ps5-fg/logs/ps5-fg-loader.txt", "loader\n") && text_is("ps5-fg/logs/ps5-worker.txt", "worker\n") &&
               !has("ps5-framegen-logs"),
           "the logs folder moved");
@@ -147,7 +149,9 @@ int main(void) {
           "Lossless.dll moved, the old module image dropped, the old folder gone");
     CHECK(text_is("ps5-fg/logs/ps5-lsfg-run.txt", "flips=1\n") && text_is("ps5-fg/logs/ps5-isa-all.txt", "isa\n"),
           "loose logs moved");
-    CHECK(text_is("ps5-fg/captures/ps5-cap-00-12-real.raw", "raw\n"), "loose captures moved");
+    CHECK(!has("ps5-cap-00-12-real.raw") && !has("ps5-fg/captures/ps5-cap-00-12-real.raw"), "old loose captures removed");
+    CHECK(!has("ps5-fg/logs/ps5-cap-01-12-gen.raw") && !has("ps5-fg/logs/ps5-cap-index.txt"),
+          "old captures in the old logs folder removed, not moved");
     CHECK(!has("ps5-mv-capture"), "an old capture request removed");
     CHECK(text_is("ps5-fg/settings.txt", "mvfg\n"), "settings.txt where it was");
     CHECK(is_dir("homebrew") && text_is("ps5upload.txt", "theirs\n"), "other homebrew untouched");
@@ -156,7 +160,7 @@ int main(void) {
 
     /* 3. again: nothing to do, nothing said */
     g_out[0] = 0;
-    g_lay_moved = g_lay_dropped = g_lay_left = 0;
+    g_lay_moved = g_lay_dropped = g_lay_left = g_lay_caps = 0;
     g_lay_note_n = 0;
     g_lay_note[0] = 0;
     fg_layout_migrate();

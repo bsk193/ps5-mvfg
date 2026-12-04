@@ -26,7 +26,7 @@
 #endif
 static const char *const FG_LAYOUT_DIRS[] = {"", "/logs", "/switches", "/state", "/patches",
                                              "/presets", "/lossless", "/cache", "/captures"};
-static int g_lay_moved, g_lay_dropped, g_lay_left;
+static int g_lay_moved, g_lay_dropped, g_lay_left, g_lay_caps;
 static char g_lay_note[480];
 static size_t g_lay_note_n;
 
@@ -99,10 +99,34 @@ static int lay_ends(const char *s, const char *end) {
     const size_t n = strlen(s), e = strlen(end);
     return n >= e && !strcmp(s + n - e, end);
 }
+/* the frame captures inside an old folder (ps5-*.raw, ps5-*.bin and their index files): removed */
+static void lay_drop_captures(const char *dir) {
+    DIR *d = opendir(dir);
+    if (!d)
+        return;
+    char a[900];
+    for (struct dirent *e; (e = readdir(d)) != NULL;) {
+        const char *n = e->d_name;
+        if (strlen(dir) + strlen(n) + 2 > sizeof(a))
+            continue;
+        const int cap = lay_ends(n, ".raw") || lay_ends(n, ".bin") || !strcmp(n, "ps5-cap-index.txt") ||
+                        !strcmp(n, "ps5-mv-index.txt") || !strcmp(n, "ps5-cal-index.txt") || !strcmp(n, "ps5-uimo-index.txt");
+        if (!cap)
+            continue;
+        snprintf(a, sizeof(a), "%s/%s", dir, n);
+        if (!lay_is_dir(a)) {
+            lay_drop(a);
+            g_lay_caps++;
+        }
+    }
+    closedir(d);
+}
 static int lay_starts(const char *s, const char *start) { return !strncmp(s, start, strlen(start)); }
 
-/* the old /data/ps5-fg-<rest> entries that were not switches */
-static const char *const LAY_STATE[] = {"armed.pid", "auto.pid", "preset-list.txt", "xml-list.txt", "uimask-ok.txt"};
+/* the old /data/ps5-fg-<rest> entries that were not switches: lists kept (state/), locks dropped - the launcher and the
+ * payload write theirs again, and an old one names a process long gone */
+static const char *const LAY_STATE[] = {"preset-list.txt", "xml-list.txt", "uimask-ok.txt"};
+static const char *const LAY_STALE[] = {"armed.pid", "auto.pid"};
 static const char *const LAY_SWITCH_FILES[] = {"uidesc.txt", "thunt.txt"}; /* switches that are small files */
 /* the old capture request folders: a capture starts when its folder APPEARS, so an old one is only a leftover */
 static const char *const LAY_OLD_TRIGGERS[] = {"ps5-mv-capture", "ps5-mv-calib", "ps5-ui-capture", "ps5-ui-motion"};
@@ -121,6 +145,11 @@ static void lay_one(const char *name) {
                 lay_note(rest);
             return;
         }
+        for (size_t i = 0; i < sizeof(LAY_STALE) / sizeof(LAY_STALE[0]); i++)
+            if (!strcmp(rest, LAY_STALE[i])) {
+                lay_drop(from);
+                return;
+            }
         for (size_t i = 0; i < sizeof(LAY_STATE) / sizeof(LAY_STATE[0]); i++)
             if (!strcmp(rest, LAY_STATE[i])) {
                 snprintf(to, sizeof(to), FG_HOME "/state/%s", rest);
@@ -140,6 +169,7 @@ static void lay_one(const char *name) {
         return;
     }
     if (!strcmp(name, "ps5-framegen-logs")) {
+        lay_drop_captures(from); /* frame captures were written here too (.raw / .bin): removed, not moved */
         snprintf(to, sizeof(to), FG_HOME "/logs");
         lay_move_contents(from, to, LAY_REPLACE);
         lay_note("logs");
@@ -165,13 +195,14 @@ static void lay_one(const char *name) {
             lay_drop(from);
             return;
         }
-    /* the loose files the module and its driver wrote straight into /data */
+    /* the loose frame captures the module and its tools wrote straight into /data: debug output of earlier test
+     * rounds, often hundreds of MB - removed, not moved (a capture made now lands in captures/) */
     if (lay_starts(name, "ps5-cap-") || lay_starts(name, "ps5-mv-") || lay_starts(name, "ps5-ui-") ||
         lay_starts(name, "ps5-uimo-") || lay_starts(name, "ps5-up-")) {
-        if (lay_is_dir(from))
-            return;
-        snprintf(to, sizeof(to), FG_HOME "/captures/%s", name);
-        lay_move(from, to, LAY_REPLACE);
+        if (!lay_is_dir(from)) {
+            lay_drop(from);
+            g_lay_caps++;
+        }
         return;
     }
     if ((lay_starts(name, "ps5-lsfg-") && lay_ends(name, ".txt")) || !strcmp(name, "ps5-worker.txt") ||
@@ -211,8 +242,9 @@ static void fg_layout_migrate(void) {
 static void fg_layout_report(void) {
     if (!g_lay_moved && !g_lay_dropped && !g_lay_left)
         return;
-    out("layout: an earlier version's files moved into " FG_HOME " - %d moved, %d leftovers removed%s%s%s\n",
-        g_lay_moved, g_lay_dropped, g_lay_note_n ? " (" : "", g_lay_note, g_lay_note_n ? ")" : "");
+    out("layout: an earlier version's files moved into " FG_HOME " - %d moved, %d leftovers removed (%d old frame "
+        "captures, stale locks, old capture requests, the old module image)%s%s%s\n",
+        g_lay_moved, g_lay_dropped, g_lay_caps, g_lay_note_n ? " - kept: " : "", g_lay_note, g_lay_note_n ? "" : "");
     if (g_lay_left)
         out("layout: %d old entr%s left where %s (a folder with files in it, or the new place taken): see "
             FG_OLD_ROOT "/ps5-fg-* and " FG_OLD_ROOT "/ps5-*\n",
