@@ -1319,7 +1319,8 @@ void main()
      * samples visible: they are the same piece of world seen in A and in B, so they look alike. Where they differ
      * more than this pixel itself changed between A and B (a pixel left where it was would match better), and more
      * than a tolerance that grows with that change (its floor 25 of 255, 0.75 of the change, plus a little on fast
-     * pans, at most 71), the motion here does not belong to what is here: the nearer real frame, unwarped. The case
+     * pans, at most 71), and the pixel itself does not change (r17b), the motion here does not belong to what is
+     * here: the nearer real frame, unwarped. The case
      * it is for: the player's car barely moves on the screen while the road under it moves fast, and a bumper pixel
      * that took the road's motion drew road on the bumper or bumper on the road. Not near the HUD (its own rules). */
     bool tReject = false;
@@ -1332,7 +1333,11 @@ void main()
         const float half_m = 0.5 * length(m); /* HSgod's numbers are for half a frame's motion */
         const float relax = min(30.0, max(0.0, half_m - 6.0));
         const float tol = min(71.0, max(25.0, 0.75 * still) + relax);
-        tReject = err > tol && err > still;
+        /* r17b (2026-12-04, owner's video at speed): only where the pixel itself stays put - the same in A and B at
+         * its own place, as the player's car on the screen. Road passing under the car fails the colour test too
+         * (tyre smoke, wet reflections) and, shown unmoved, came out as staggered blocks of the road lines under the
+         * bumper and a ghost over the road at high speed; there the warped samples are kept. */
+        tReject = err > tol && err > still && still < 24.0;
     }
 #endif
     vec4 o = cA * wA + cB * (1.0 - wA);
